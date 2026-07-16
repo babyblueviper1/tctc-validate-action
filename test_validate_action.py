@@ -67,6 +67,45 @@ def test_unresolvable_chain_denies_before_any_recompute(monkeypatch):
     assert "chain key" in result["reasons"][0]
 
 
+def test_uppercase_hex_calldata_binds_and_hashes_same_as_lowercase(monkeypatch):
+    # Real bug found by independent re-verification (kofujimura, 2026-07-16): binding is
+    # case-insensitive (.lower() compare), but the JCS preimage used to embed calldata/target
+    # as-sent -- uppercase-hex calldata would bind correctly yet hash DIFFERENTLY from the
+    # lowercase form, breaking the "any third party can recompute the same artifact_hash"
+    # property the whole seam exists for. Lock in the fix: uppercase input must produce the
+    # SAME artifact_hash as the lowercase form, computed offline (no /review call needed to
+    # check this specific property -- monkeypatch it out so this test never needs a live Bearer).
+    import validate_action as va
+
+    calldata_lower = recompute_calldata(SAFE_MINT_SIG, [SAFE_MINT_ARG])
+    calldata_upper = "0x" + calldata_lower[2:].upper()
+    target_lower = "0xa52f2e3b4c5d8a1f2b3c4d5e6f708090a0bcd09"
+    target_upper = target_lower[2:].upper()
+    target_upper = "0x" + target_upper
+
+    captured = {}
+
+    def _fake_review(artifact_str, context):
+        captured["artifact_str"] = artifact_str
+        return {"verdict": "approve", "proof": {"proof_payload": {
+            "artifact_hash": __import__("hashlib").sha256(artifact_str.encode("utf-8")).hexdigest()}}}
+    monkeypatch.setattr(va, "_call_review", _fake_review)
+
+    def _run(target, calldata):
+        req = {
+            "intent": {"role": "MINTER_ROLE", "chain": "sepolia", "target": target,
+                       "function": SAFE_MINT_SIG, "args": [SAFE_MINT_ARG], "value": "0"},
+            "calldata": calldata, "context": {},
+        }
+        result = validate_action(req)
+        assert result["binding"]["state"] == "verified"
+        return result["attestation"]["artifact_hash"]
+
+    hash_lower = _run(target_lower, calldata_lower)
+    hash_upper = _run(target_upper, calldata_upper)
+    assert hash_lower == hash_upper, "uppercase-hex input must hash identically to lowercase"
+
+
 @pytest.mark.skipif(not os.environ.get("INVINOVERITAS_REVIEW_BEARER"),
                      reason="requires a real, funded INVINOVERITAS_REVIEW_BEARER -- live network test")
 def test_verified_binding_calls_review_and_returns_attestation():
@@ -104,11 +143,14 @@ def test_artifact_hash_matches_local_jcs_recompute():
     from validate_action import CHAIN_IDS, _jcs_bytes
 
     calldata = recompute_calldata(SAFE_MINT_SIG, [SAFE_MINT_ARG])
+    # Hex fields lowercased before JCS, matching kofujimura/tctc-mcp@6c4a42d's pinned preimage
+    # shape and validate_action()'s own fix -- calldata is already lowercase (recompute_calldata
+    # uses bytes.hex(), always lowercase), but target must be lowered explicitly to match.
     tuple_obj = {
         "chainId": CHAIN_IDS["sepolia"],
-        "target": "0xa52f2e3b4c5D8a1F2b3C4d5E6f708090A0BcD09",
+        "target": "0xa52f2e3b4c5D8a1F2b3C4d5E6f708090A0BcD09".lower(),
         "value": "0",
-        "calldata": calldata,
+        "calldata": calldata.lower(),
     }
     expected_hash = hashlib.sha256(_jcs_bytes(tuple_obj)).hexdigest()
 

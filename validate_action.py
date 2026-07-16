@@ -158,11 +158,16 @@ def validate_action(request: dict) -> dict:
 
     # Binding verified (direct-call path). Build the full transaction-tuple artifact per spec
     # and hand it to invinoveritas /review for the judgment step.
+    # Hex fields are lowercased before JCS (kofujimura/tctc-mcp@6c4a42d pins this at the spec
+    # level, found via independent re-verification 2026-07-16): the binding compare above is
+    # already case-insensitive, but the JCS preimage previously embedded target/calldata as-sent
+    # -- uppercase-hex calldata would bind correctly yet hash differently from the lowercase
+    # form. Pinning both hex fields to lowercase here matches the spec's pinned preimage shape.
     tuple_obj = {
         "chainId": chain_id,
-        "target": intent["target"],
+        "target": intent["target"].lower(),
         "value": intent["value"],
-        "calldata": calldata,
+        "calldata": calldata.lower(),
     }
     artifact_str = _jcs_bytes(tuple_obj).decode("utf-8")
     artifact_hash_local = hashlib.sha256(artifact_str.encode("utf-8")).hexdigest()
