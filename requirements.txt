@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+requests
+eth-abi
+eth-utils
+pytest
