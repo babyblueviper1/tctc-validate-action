@@ -20,7 +20,7 @@ check_role  →  build tx  →  validate_action  →  send
    be bypassed without anyone noticing (the check ran, it just checked the wrong thing).
 2. **Judgment (network call to `/review`).** On a verified binding, the full transaction tuple
    `(chainId, target, value, calldata)` is JCS-canonicalized (RFC 8785) and sent as the artifact
-   to [invinoveritas](https://api.babyblueviper.com)'s `/review` endpoint. The verdict
+   to [invinoveritas](https://invinoveritas.dev)'s `/review` endpoint. The verdict
    (`approve` / `approve_with_concerns` / `reject`) maps to `allow` / `deny`, with a `deny`
    carrying `failureClass: "POLICY_DENIED"`.
 3. **Attestation.** The response's `attestation` field carries a real, signed
